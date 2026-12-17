@@ -1,0 +1,8 @@
+# 真实配置与密钥
+config.env
+config.*.env
+*.log
+
+# 临时文件
+*.tmp
+.DS_Store
