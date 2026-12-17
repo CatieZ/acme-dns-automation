@@ -139,8 +139,12 @@ validate_install_config() {
   [[ "$CERT_DIR" == /* ]] || die "CERT_DIR 必须是绝对路径"
   [[ "$LOG_DIR" == /* ]] || die "LOG_DIR 必须是绝对路径"
 
+  if [[ "$KEYLENGTH" == "ec-256" ]]; then
+    warn "KEYLENGTH=ec-256 已不被新版 acme.sh 接受，自动改用 ec-384"
+    KEYLENGTH="ec-384"
+  fi
   [[ "$KEYLENGTH" =~ ^(2048|3072|4096|ec-384|ec-521)$ ]] ||
-    die "KEYLENGTH 仅支持 2048 / 3072 / 4096 / ec-384 / ec-521（新版 acme.sh 已不再接受 ec-256）"
+    die "KEYLENGTH 值不合法：$KEYLENGTH（仅支持 2048 / 3072 / 4096 / ec-384 / ec-521）"
   [[ "$SERVER" =~ ^[A-Za-z0-9._:/-]+$ ]] || die "SERVER 格式不合法：$SERVER"
 
   case "${STAGING,,}" in
