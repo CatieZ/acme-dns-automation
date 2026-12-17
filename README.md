@@ -14,7 +14,7 @@ sudo ./install.sh
 
 ## 一键脚本
 
-在目标 Linux 服务器上执行一条命令，脚本会下载本仓库、交互式询问域名/邮箱/Cloudflare 凭证/证书目录/重载命令，然后自动完成全部安装：
+在目标 Linux 服务器上执行一条命令，脚本会下载本仓库，只询问 3 项信息，然后自动完成全部安装：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/oneclick.sh | sudo bash
@@ -24,13 +24,17 @@ curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/one
 
 1. 域名列表（空格分隔，第一个为主域名）
 2. ACME 邮箱
-3. Cloudflare API Token（输入不回显）
-4. Cloudflare Account ID（推荐，多个 Zone 用）或 Zone ID
-5. 证书安装目录（默认 `/etc/acme-dns/certs`）
-6. 续期成功后的重载命令（默认留空 = 不重载）
-7. 是否先用 staging 测试
+3. Cloudflare API Token（输入不回显；需含 `区域:读取` + `DNS:编辑`）
 
-> 不需要 Nginx：DNS-01 只通过 Cloudflare API 验证域名，不依赖任何 Web 服务。没有服务读取证书时，证书目录用默认值、重载命令直接回车留空即可；之后接入服务时，在 `/etc/acme-dns/config.env` 里设置 `CERT_DIR` / `RELOAD_CMD` 并重跑 `install.sh` 即可。
+其余全部使用默认值：
+
+- 自动用 Token + 域名查询 Zone ID，不需要你手动填 Account ID / Zone ID
+- 证书目录：`/etc/acme-dns/certs`
+- 续期重载命令：留空（不重载）
+- 调度：自动选择 systemd timer 或 cron
+- 使用 Let's Encrypt 正式环境（要测试可设 `STAGING=yes`）
+
+> 不需要 Nginx：DNS-01 只通过 Cloudflare API 验证域名，不依赖任何 Web 服务。之后接入服务时，在 `/etc/acme-dns/config.env` 里设置 `CERT_DIR` / `RELOAD_CMD` 并重跑 `install.sh` 即可。
 
 > 脚本通过 `/dev/tty` 读取交互输入，所以 `curl | sudo bash` 这种管道方式也能正常提问。Token 不会出现在命令行参数或脚本日志里。
 
@@ -40,10 +44,11 @@ curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/one
 export DOMAINS="example.com www.example.com *.example.com"
 export ACME_EMAIL="you@example.com"
 export CF_Token="..."
-export CF_Account_ID="..."
-export CERT_DIR="/etc/acme-dns/certs"
-export RELOAD_CMD=""    # 有服务需要重载时再填，例如 systemctl reload caddy
-export STAGING="no"
+
+# 可选覆盖，不设置就用默认值
+# export CERT_DIR="/etc/acme-dns/certs"
+# export RELOAD_CMD=""    # 有服务需要重载时再填，例如 systemctl reload caddy
+# export STAGING="no"
 
 # 已经下载脚本，或使用 sudo -E 保留环境变量
 curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/oneclick.sh -o /tmp/oneclick.sh

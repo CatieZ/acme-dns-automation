@@ -5,8 +5,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/oneclick.sh | sudo bash
 #
 # 非交互用法（适合自动化）：先通过环境变量提供必需值（DOMAINS、ACME_EMAIL、
-# CF_Token，以及 CF_Account_ID 或 CF_Zone_ID），再运行。可选变量见
-# config.env.example，例如 CERT_DIR、RELOAD_CMD、STAGING、SCHEDULER。
+# CF_Token；或 CF_Key + CF_Email），再运行。未设置 CF_Zone_ID/CF_Account_ID 时
+# 会自动用 Token 查询域名所属的 Zone。可选变量见 config.env.example，例如
+# CERT_DIR、RELOAD_CMD、STAGING、SCHEDULER。
 # 注意：不要在有他人可见命令行的环境里把密钥直接写在命令行参数上。
 set -euo pipefail
 umask 077
@@ -64,6 +65,73 @@ ask_required() {
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
+CF_HEADER_FILE=""
+prepare_cf_header() {
+  CF_HEADER_FILE="$WORK_DIR/cf-header.conf"
+  printf 'header = "Authorization: Bearer %s"\n' "$CF_Token" >"$CF_HEADER_FILE"
+  chmod 600 "$CF_HEADER_FILE"
+}
+
+# 用 Token（需要 区域:读取 权限）查询某域名所属的 Cloudflare Zone ID。
+# 从完整域名开始逐级去掉最左边的标签，命中第一个真实存在的 Zone 即返回。
+lookup_zone_id() {
+  local domain="$1" candidate response i j n
+  local -a labels=()
+  domain="${domain#\*.}"
+  IFS='.' read -r -a labels <<<"$domain"
+  n="${#labels[@]}"
+
+  for ((i = 0; i <= n - 2; i++)); do
+    candidate=""
+    for ((j = i; j < n; j++)); do
+      if [[ -n "$candidate" ]]; then
+        candidate+="."
+      fi
+      candidate+="${labels[j]}"
+    done
+
+    if ! response="$(curl -sS --max-time 25 -K "$CF_HEADER_FILE" \
+      "https://api.cloudflare.com/client/v4/zones?name=${candidate}")"; then
+      return 2
+    fi
+    if [[ "$response" =~ \"success\"[[:space:]]*:[[:space:]]*true ]] &&
+      [[ "$response" =~ \"id\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 自动识别 DOMAINS 列表所属的 Zone。全部域名必须在同一个 Zone（通常域名和泛域名同 Zone）。
+auto_resolve_zone_id() {
+  # shellcheck disable=SC2153  # DOMAINS 由交互输入或环境变量提供
+  local raw="${DOMAINS//,/ }"
+  local -a domains=()
+  local d zone_id first_zone=""
+
+  prepare_cf_header
+  raw="${raw//$'\n'/ }"
+  read -r -a domains <<<"$raw" || true
+
+  for d in "${domains[@]}"; do
+    [[ -n "$d" ]] || continue
+    if ! zone_id="$(lookup_zone_id "$d")"; then
+      printf '无法查询域名 %s 所属的 Zone（Token 是否包含 区域:读取，且权限范围包含该域名？）\n' "$d" >&2
+      return 1
+    fi
+    if [[ -z "$first_zone" ]]; then
+      first_zone="$zone_id"
+    elif [[ "$first_zone" != "$zone_id" ]]; then
+      printf '域名列表跨越了多个 Cloudflare Zone，单个 CF_Zone_ID 无法同时覆盖；请设置 CF_Account_ID\n' >&2
+      return 1
+    fi
+  done
+
+  [[ -n "$first_zone" ]] || return 1
+  printf '%s\n' "$first_zone"
+}
+
 log "下载源码：$ARCHIVE_URL"
 if ! curl -fsSL --max-time 120 "$ARCHIVE_URL" -o "$WORK_DIR/src.tar.gz"; then
   die "源码下载失败，请检查网络或稍后重试"
@@ -79,57 +147,25 @@ ask_required DOMAINS "要申请的域名（空格分隔，第一个必须是非�
 ask_required ACME_EMAIL "ACME 账户邮箱"
 
 if [[ -z "${CF_Token:-}" && ! (-n "${CF_Key:-}" && -n "${CF_Email:-}") ]]; then
-  prompt_available || die "非交互模式：请设置 CF_Token（以及 CF_Account_ID 或 CF_Zone_ID），或设置 CF_Key + CF_Email"
+  prompt_available || die "非交互模式：请设置 CF_Token，或设置 CF_Key + CF_Email"
   read -rsp "Cloudflare API Token（需含 区域:读取 + DNS:编辑，输入时不显示）: " CF_Token </dev/tty || die "读取输入失败"
   printf '\n'
 fi
 
-if [[ -n "${CF_Token:-}" ]]; then
-  if [[ -z "${CF_Account_ID:-}" && -z "${CF_Zone_ID:-}" ]]; then
-    prompt_available || die "非交互模式：使用 CF_Token 时请同时设置 CF_Account_ID 或 CF_Zone_ID"
-    read -r -p "Cloudflare Account ID（推荐，多个 Zone 用这个；留空则改用 Zone ID）: " __cf_account </dev/tty || die "读取输入失败"
-    if [[ -n "$__cf_account" ]]; then
-      CF_Account_ID="$__cf_account"
-    else
-      read -r -p "Cloudflare Zone ID: " __cf_zone </dev/tty || die "读取输入失败"
-      CF_Zone_ID="$__cf_zone"
-    fi
+# 使用 Token 且未手动指定 CF_Zone_ID / CF_Account_ID 时，自动查询域名所属的 Zone。
+if [[ -n "${CF_Token:-}" && -z "${CF_Account_ID:-}" && -z "${CF_Zone_ID:-}" ]]; then
+  log "自动识别域名所属的 Cloudflare Zone ..."
+  if ! CF_Zone_ID="$(auto_resolve_zone_id)"; then
+    die "自动识别 Zone ID 失败：请确认 Token 包含 区域:读取 权限且权限范围包含全部域名；域名跨多个 Zone 时请手动设置 CF_Account_ID"
   fi
-  [[ -n "${CF_Account_ID:-}" || -n "${CF_Zone_ID:-}" ]] || die "使用 CF_Token 时必须提供 CF_Account_ID 或 CF_Zone_ID"
-fi
-
-DEFAULT_CERT_DIR="/etc/acme-dns/certs"
-if [[ -z "${CERT_DIR:-}" ]]; then
-  if prompt_available; then
-    read -r -p "证书安装目录 [$DEFAULT_CERT_DIR]: " __cert_dir </dev/tty || die "读取输入失败"
-    CERT_DIR="${__cert_dir:-$DEFAULT_CERT_DIR}"
-  else
-    CERT_DIR="$DEFAULT_CERT_DIR"
-  fi
-fi
-
-DEFAULT_RELOAD_CMD=""
-if [[ -z "${RELOAD_CMD+x}" ]]; then
-  if prompt_available; then
-    read -r -p "续期成功后的重载命令（回车表示不重载；示例：systemctl reload nginx / systemctl reload caddy / systemctl reload apache2）: " __reload_cmd </dev/tty || die "读取输入失败"
-    RELOAD_CMD="${__reload_cmd:-$DEFAULT_RELOAD_CMD}"
-  else
-    RELOAD_CMD="$DEFAULT_RELOAD_CMD"
-  fi
-fi
-
-if [[ -z "${STAGING:-}" ]]; then
-  STAGING="no"
-  if prompt_available; then
-    read -r -p "是否先用 staging 测试？测试证书不受浏览器信任 [y/N]: " __staging </dev/tty || die "读取输入失败"
-    if is_yes "${__staging:-no}"; then
-      STAGING="yes"
-    fi
-  fi
+  log "已自动获取 CF_Zone_ID"
 fi
 
 # 其余选项沿用 config.env.example 的默认值，可用环境变量覆盖。
 CF_Token="${CF_Token:-}"
+STAGING="${STAGING:-no}"
+CERT_DIR="${CERT_DIR:-/etc/acme-dns/certs}"
+RELOAD_CMD="${RELOAD_CMD:-}"
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 SERVER="${SERVER:-letsencrypt}"
 KEYLENGTH="${KEYLENGTH:-ec-256}"
