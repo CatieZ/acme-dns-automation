@@ -49,7 +49,7 @@ apply_defaults() {
   ACME_EMAIL="${ACME_EMAIL:-}"
   DOMAINS="${DOMAINS:-}"
   SERVER="${SERVER:-letsencrypt}"
-  KEYLENGTH="${KEYLENGTH:-ec-256}"
+  KEYLENGTH="${KEYLENGTH:-ec-384}"
   STAGING="${STAGING:-no}"
   FORCE_ISSUE="${FORCE_ISSUE:-no}"
 
@@ -139,8 +139,8 @@ validate_install_config() {
   [[ "$CERT_DIR" == /* ]] || die "CERT_DIR 必须是绝对路径"
   [[ "$LOG_DIR" == /* ]] || die "LOG_DIR 必须是绝对路径"
 
-  [[ "$KEYLENGTH" =~ ^(2048|3072|4096|ec-256|ec-384|ec-521)$ ]] ||
-    die "KEYLENGTH 仅支持 2048 / 3072 / 4096 / ec-256 / ec-384 / ec-521"
+  [[ "$KEYLENGTH" =~ ^(2048|3072|4096|ec-384|ec-521)$ ]] ||
+    die "KEYLENGTH 仅支持 2048 / 3072 / 4096 / ec-384 / ec-521（新版 acme.sh 已不再接受 ec-256）"
   [[ "$SERVER" =~ ^[A-Za-z0-9._:/-]+$ ]] || die "SERVER 格式不合法：$SERVER"
 
   case "${STAGING,,}" in
