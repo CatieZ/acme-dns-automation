@@ -26,9 +26,11 @@ curl -fsSL https://raw.githubusercontent.com/CatieZ/acme-dns-automation/main/one
 2. ACME 邮箱
 3. Cloudflare API Token（输入不回显）
 4. Cloudflare Account ID（推荐，多个 Zone 用）或 Zone ID
-5. 证书安装目录（默认 `/etc/nginx/certs`）
-6. 续期成功后的重载命令（默认 `systemctl reload nginx`）
+5. 证书安装目录（默认 `/etc/acme-dns/certs`）
+6. 续期成功后的重载命令（默认留空 = 不重载）
 7. 是否先用 staging 测试
+
+> 不需要 Nginx：DNS-01 只通过 Cloudflare API 验证域名，不依赖任何 Web 服务。没有服务读取证书时，证书目录用默认值、重载命令直接回车留空即可；之后接入服务时，在 `/etc/acme-dns/config.env` 里设置 `CERT_DIR` / `RELOAD_CMD` 并重跑 `install.sh` 即可。
 
 > 脚本通过 `/dev/tty` 读取交互输入，所以 `curl | sudo bash` 这种管道方式也能正常提问。Token 不会出现在命令行参数或脚本日志里。
 
@@ -39,8 +41,8 @@ export DOMAINS="example.com www.example.com *.example.com"
 export ACME_EMAIL="you@example.com"
 export CF_Token="..."
 export CF_Account_ID="..."
-export CERT_DIR="/etc/nginx/certs"
-export RELOAD_CMD="systemctl reload nginx"
+export CERT_DIR="/etc/acme-dns/certs"
+export RELOAD_CMD=""    # 有服务需要重载时再填，例如 systemctl reload caddy
 export STAGING="no"
 
 # 已经下载脚本，或使用 sudo -E 保留环境变量
@@ -124,14 +126,16 @@ DOMAINS="example.com www.example.com *.example.com"  # 第一个必须是非泛�
 ACME_EMAIL="you@example.com"                        # 真实邮箱，接收到期提醒
 CF_Token="..."
 CF_Account_ID="..."                                 # 或 CF_Zone_ID；两者填一个
-CERT_DIR="/etc/nginx/certs"                         # 你的服务实际读取证书的目录
+CERT_DIR="/etc/acme-dns/certs"                      # 服务实际读取证书的目录；没有服务就保持默认
 KEY_FILE="privkey.pem"
 FULLCHAIN_FILE="fullchain.pem"
 CA_FILE="chain.pem"
-RELOAD_CMD="systemctl reload nginx"                 # 换成你的服务重载命令
+RELOAD_CMD=""                                       # 留空=不重载；接入服务后填例如 systemctl reload caddy
 ```
 
 ⚠️ 只有第一个域名是主域名（`--install-cert -d` 用它定位证书），其余域名作为 SAN。泛域名放后面即可。
+
+**没有 Nginx / 还没接服务**：这完全没问题。DNS-01 验证不需要 Web 服务，也不要求 80/443 端口。先用默认的 `CERT_DIR="/etc/acme-dns/certs"` 和 `RELOAD_CMD=""` 把证书签下来并自动续期；以后服务需要证书时，把 `CERT_DIR` 改成该服务的证书目录、`RELOAD_CMD` 改成它自己的重载命令（如 Caddy 的 `systemctl reload caddy`、Apache 的 `systemctl reload apache2`、OpenVPN 的 `systemctl restart openvpn-server@server`），再重跑 `sudo ./install.sh`。
 
 ## 3. 安装
 

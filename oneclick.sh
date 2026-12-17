@@ -98,7 +98,7 @@ if [[ -n "${CF_Token:-}" ]]; then
   [[ -n "${CF_Account_ID:-}" || -n "${CF_Zone_ID:-}" ]] || die "使用 CF_Token 时必须提供 CF_Account_ID 或 CF_Zone_ID"
 fi
 
-DEFAULT_CERT_DIR="/etc/nginx/certs"
+DEFAULT_CERT_DIR="/etc/acme-dns/certs"
 if [[ -z "${CERT_DIR:-}" ]]; then
   if prompt_available; then
     read -r -p "证书安装目录 [$DEFAULT_CERT_DIR]: " __cert_dir </dev/tty || die "读取输入失败"
@@ -108,10 +108,10 @@ if [[ -z "${CERT_DIR:-}" ]]; then
   fi
 fi
 
-DEFAULT_RELOAD_CMD="systemctl reload nginx"
+DEFAULT_RELOAD_CMD=""
 if [[ -z "${RELOAD_CMD+x}" ]]; then
   if prompt_available; then
-    read -r -p "续期成功后的重载命令（回车使用默认）[$DEFAULT_RELOAD_CMD]: " __reload_cmd </dev/tty || die "读取输入失败"
+    read -r -p "续期成功后的重载命令（回车表示不重载；示例：systemctl reload nginx / systemctl reload caddy / systemctl reload apache2）: " __reload_cmd </dev/tty || die "读取输入失败"
     RELOAD_CMD="${__reload_cmd:-$DEFAULT_RELOAD_CMD}"
   else
     RELOAD_CMD="$DEFAULT_RELOAD_CMD"
@@ -207,6 +207,11 @@ fi
 log "一键安装完成。"
 log "查看状态：/opt/acme-dns-automation/check.sh --config /etc/acme-dns/config.env"
 log "手动续期：/opt/acme-dns-automation/renew.sh --config /etc/acme-dns/config.env"
+
+if [[ -z "$RELOAD_CMD" ]]; then
+  warn "未配置 RELOAD_CMD：证书续期后只会更新 $CERT_DIR 下的文件，不会自动通知服务重载。"
+  warn "接入服务后，可编辑 /etc/acme-dns/config.env 设置 RELOAD_CMD，再运行 install.sh 使其生效。"
+fi
 
 if is_yes "$STAGING"; then
   warn "当前安装的是 staging 测试证书，不会被浏览器信任；验证通过后请编辑 /etc/acme-dns/config.env 把 STAGING 改为 no，并重新运行："
