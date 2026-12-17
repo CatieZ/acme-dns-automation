@@ -80,7 +80,7 @@ ask_required ACME_EMAIL "ACME 账户邮箱"
 
 if [[ -z "${CF_Token:-}" && ! (-n "${CF_Key:-}" && -n "${CF_Email:-}") ]]; then
   prompt_available || die "非交互模式：请设置 CF_Token（以及 CF_Account_ID 或 CF_Zone_ID），或设置 CF_Key + CF_Email"
-  read -rsp "Cloudflare API Token（输入时不显示）: " CF_Token </dev/tty || die "读取输入失败"
+  read -rsp "Cloudflare API Token（需含 区域:读取 + DNS:编辑，输入时不显示）: " CF_Token </dev/tty || die "读取输入失败"
   printf '\n'
 fi
 

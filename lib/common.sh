@@ -252,7 +252,7 @@ cloudflare_verify() {
     if [[ "$CF_HTTP_CODE" == "000" ]]; then
       die "无法连接 Cloudflare API（请检查网络、DNS 或代理设置）"
     fi
-    die "Cloudflare 凭证/资源范围校验失败（HTTP ${CF_HTTP_CODE}）。请检查 CF_Token（或 CF_Key/CF_Email）、CF_Zone_ID / CF_Account_ID 以及 Token 权限（Zone → DNS → Edit）"
+    die "Cloudflare 凭证/资源范围校验失败（HTTP ${CF_HTTP_CODE}）。请检查 CF_Token（或 CF_Key/CF_Email）、CF_Zone_ID / CF_Account_ID，以及 Token 权限是否包含 区域 → 读取（Zone → Zone → Read）和 DNS → 编辑（Zone → DNS → Edit）"
   fi
   log "Cloudflare 凭证与资源范围校验通过"
 }

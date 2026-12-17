@@ -95,12 +95,13 @@ sudo -E bash /tmp/oneclick.sh
 ## 1. 准备 Cloudflare API Token
 
 1. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/) → 右上角头像 → **My Profile → API Tokens → Create Token**。
-2. 选 **Edit zone DNS** 模板，或自建 Token：
-   - 权限：`Zone → DNS → Edit`
-   - Zone Resources：只选需要签发的域名（最小权限）
+2. 选 **Edit zone DNS** 模板，或自建 Token，并确保同时有这两项权限：
+   - `区域 → 读取`（`Zone → Zone → Read`）：acme.sh 和本脚本需要查询域名所在的 Zone；
+   - `DNS → 编辑`（`Zone → DNS → Edit`）：自动增删 `_acme-challenge` TXT 记录。
+   - Zone Resources：只选需要签发的域名（最小权限）。例如只签 `torrentocean.org` 就只包含 `torrentocean.org`。
 3. 复制生成的 Token，填入 `CF_Token`。
-4. 打开该域名的 **Overview** 页面，右下角 **API** 区域复制 **Account ID** 填入 `CF_Account_ID`。  
-   acme.sh 的 `dns_cf` 用 Token 时要求同时有 `CF_Account_ID` 或 `CF_Zone_ID`：同一账号下多个 Zone 用 `CF_Account_ID`；只操作单个 Zone 也可以填 `CF_Zone_ID`（脚本预检会优先用 `CF_Zone_ID`）。
+4. 打开该域名的 **Overview** 页面，右下角 **API** 区域复制 **Zone ID** 或 **Account ID**。  
+   acme.sh 的 `dns_cf` 用 Token 时要求同时有 `CF_Zone_ID` 或 `CF_Account_ID`：**只操作单个 Zone（或 Token 只授权了一个区域）时建议填 `CF_Zone_ID`**；同一账号下多个 Zone 用 `CF_Account_ID`。两者填一个即可，都填时脚本预检优先用 `CF_Zone_ID`。
 5. 不推荐 Global API Key；如果只能用，设置 `CF_Key` + `CF_Email` 并留空 `CF_Token`。
 
 > 如果 Token 启用了 Client IP Filtering，记得放行这台服务器的出口 IP。
@@ -223,7 +224,7 @@ sudo /opt/acme-dns-automation/install.sh --config /etc/acme-dns/config.env
 
 | 现象 | 排查方向 |
 | --- | --- |
-| `Cloudflare 凭证/资源范围校验失败` | Token 是否过期、是否勾选 `Zone → DNS → Edit`、Zone Resources 是否包含该域名、`CF_Account_ID`/`CF_Zone_ID` 是否填对、服务器出口 IP 是否被 Token 的 IP 过滤拦截 |
+| `Cloudflare 凭证/资源范围校验失败` | Token 是否过期、是否同时勾选了 `区域 → 读取`（`Zone → Zone → Read`）和 `DNS → 编辑`（`Zone → DNS → Edit`）、Zone Resources 是否包含该域名、`CF_Zone_ID`/`CF_Account_ID` 是否填对、服务器出口 IP 是否被 Token 的 IP 过滤拦截 |
 | 签发慢或失败，报 DNS 验证问题 | 先确认域名 NS 确实指向 Cloudflare；换公共 DNS 解析器等待 TXT 生效；`dig TXT _acme-challenge.example.com`；重试即可，acme.sh 会自动清理失败残留记录 |
 | 泛域名失败 | 确认用 DNS-01（本脚本固定 `--dns dns_cf`），且 Cloudflare Token 对主 Zone 有编辑权限 |
 | `Too many certificates` / 频率限制 | 用 `--staging` 调试；正式环境降低 `--force` 使用频率；检查是否有重复的 cron 在跑 `acme.sh --cron` |
